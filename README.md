@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Security Learn 🔍
 
-## Getting Started
+**What websites can see about you** - An educational demo showing browser information that websites automatically collect.
 
-First, run the development server:
+## ✨ What You'll See
+
+When you visit this site, it shows exactly what information your browser shares:
+
+- 🌐 **Browser & OS** - Chrome, Safari, Windows, macOS, etc.
+- 📱 **Device Type** - Mobile or Desktop
+- 🗺️ **Location** - Approximate city/country (IP-based)
+- 🌍 **Language & Timezone** - Your preferences
+- 📺 **Screen Size** - Display resolution
+- 🔢 **IP Address** - Partially masked for privacy
+
+## 🚀 Quick Start
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Visit `http://localhost:3000` to see what websites know about you.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 🎯 Why This Matters
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+This is **completely normal** browser behavior. Every website you visit can access this information for:
+- Analytics and user experience
+- Security and fraud prevention  
+- Content personalization
+- Technical compatibility
 
-## Learn More
+## 🔒 Privacy Note
 
-To learn more about Next.js, take a look at the following resources:
+- No data is stored or tracked
+- IP addresses are masked
+- Educational purpose only
+- Uses standard browser APIs
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Built with Next.js 16 + TypeScript + Tailwind CSS
