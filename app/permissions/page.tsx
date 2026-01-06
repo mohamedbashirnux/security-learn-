@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Camera, Mic, MapPin, Shield, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
+import { Camera, Mic, MapPin, Shield, AlertTriangle, CheckCircle, XCircle, Maximize, Minimize, ZoomIn, ZoomOut, Download, Video, Square } from 'lucide-react';
 
 interface PermissionState {
   granted: boolean;
@@ -43,6 +43,15 @@ export default function PermissionsPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  
+  // New camera features state
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [isRecording, setIsRecording] = useState(false);
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+  const [recordedChunks, setRecordedChunks] = useState<Blob[]>([]);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [recordings, setRecordings] = useState<string[]>([]);
 
   // Ensure component is mounted before rendering interactive elements
   useEffect(() => {
@@ -85,11 +94,11 @@ export default function PermissionsPage() {
 
       const mediaStream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
-          width: { ideal: 640, max: 1280 },
-          height: { ideal: 480, max: 720 },
+          width: { ideal: 1920, max: 4096 },
+          height: { ideal: 1080, max: 2160 },
           facingMode: 'user' // Front camera
         },
-        audio: false 
+        audio: true // Enable audio for recording
       });
       
       console.log('Camera stream obtained:', mediaStream);
@@ -280,9 +289,120 @@ export default function PermissionsPage() {
       
       if (context) {
         context.drawImage(video, 0, 0);
-        // You can save the image or do something with it
         const imageData = canvas.toDataURL('image/png');
-        console.log('Photo taken:', imageData);
+        setPhotos(prev => [...prev, imageData]);
+        
+        // Auto download the photo
+        const link = document.createElement('a');
+        link.download = `photo-${Date.now()}.png`;
+        link.href = imageData;
+        link.click();
+      }
+    }
+  };
+
+  // Start recording function
+  const startRecording = () => {
+    if (stream && !isRecording) {
+      try {
+        const recorder = new MediaRecorder(stream, {
+          mimeType: 'video/webm;codecs=vp9'
+        });
+        
+        const chunks: Blob[] = [];
+        
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            chunks.push(event.data);
+          }
+        };
+        
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          setRecordings(prev => [...prev, url]);
+          
+          // Auto download the recording
+          const link = document.createElement('a');
+          link.download = `recording-${Date.now()}.webm`;
+          link.href = url;
+          link.click();
+        };
+        
+        recorder.start();
+        setMediaRecorder(recorder);
+        setIsRecording(true);
+        setRecordedChunks(chunks);
+      } catch (error) {
+        console.error('Recording failed:', error);
+      }
+    }
+  };
+
+  // Stop recording function
+  const stopRecording = () => {
+    if (mediaRecorder && isRecording) {
+      mediaRecorder.stop();
+      setIsRecording(false);
+      setMediaRecorder(null);
+    }
+  };
+
+  // Toggle fullscreen
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      videoRef.current?.requestFullscreen();
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen();
+      setIsFullscreen(false);
+    }
+  };
+
+  // Handle fullscreen change
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  // Zoom functions
+  const zoomIn = () => {
+    setZoom(prev => Math.min(prev + 0.5, 5));
+  };
+
+  const zoomOut = () => {
+    setZoom(prev => Math.max(prev - 0.5, 1));
+  };
+
+  // Switch camera (front/back)
+  const switchCamera = async () => {
+    if (stream) {
+      const videoTrack = stream.getVideoTracks()[0];
+      const currentFacingMode = videoTrack.getSettings().facingMode;
+      const newFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+      
+      try {
+        stream.getTracks().forEach(track => track.stop());
+        
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 1920, max: 4096 },
+            height: { ideal: 1080, max: 2160 },
+            facingMode: newFacingMode
+          },
+          audio: true
+        });
+        
+        setStream(newStream);
+        if (videoRef.current) {
+          videoRef.current.srcObject = newStream;
+        }
+      } catch (error) {
+        console.error('Failed to switch camera:', error);
       }
     }
   };
@@ -293,8 +413,11 @@ export default function PermissionsPage() {
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
       }
+      if (mediaRecorder && isRecording) {
+        mediaRecorder.stop();
+      }
     };
-  }, [stream]);
+  }, [stream, mediaRecorder, isRecording]);
 
   const getStatusIcon = (permission: PermissionState) => {
     if (permission.loading) return <div className="animate-spin w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full" />;
@@ -354,10 +477,40 @@ export default function PermissionsPage() {
                   <button
                     onClick={takePhoto}
                     disabled={!mounted}
-                    className="w-full bg-green-600 hover:bg-green-700 disabled:bg-green-400 text-white font-medium py-2 px-4 rounded-lg transition-colors"
+                    className="w-full bg-green-600 hover:bg-green-700 disabled:bg-green-400 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2"
                   >
-                    Take Photo
+                    <Camera className="w-4 h-4" />
+                    <span>Take Photo</span>
                   </button>
+                  
+                  {!isRecording ? (
+                    <button
+                      onClick={startRecording}
+                      disabled={!mounted}
+                      className="w-full bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2"
+                    >
+                      <Video className="w-4 h-4" />
+                      <span>Start Recording</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={stopRecording}
+                      disabled={!mounted}
+                      className="w-full bg-gray-600 hover:bg-gray-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2 animate-pulse"
+                    >
+                      <Square className="w-4 h-4" />
+                      <span>Stop Recording</span>
+                    </button>
+                  )}
+                  
+                  <button
+                    onClick={switchCamera}
+                    disabled={!mounted}
+                    className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400 text-white font-medium py-2 px-4 rounded-lg transition-colors"
+                  >
+                    Switch Camera
+                  </button>
+                  
                   <button
                     onClick={() => {
                       stopCamera();
@@ -464,52 +617,222 @@ export default function PermissionsPage() {
         {/* Camera Preview */}
         {cameraPermission.granted && (
           <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200">
-            <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center space-x-2">
-              <Camera className="w-6 h-6 text-blue-600" />
-              <span>Camera Preview</span>
+            <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Camera className="w-6 h-6 text-blue-600" />
+                <span>Camera Preview</span>
+                {isRecording && (
+                  <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full animate-pulse">
+                    REC
+                  </span>
+                )}
+              </div>
+              <div className="text-sm text-gray-500">
+                Zoom: {zoom}x
+              </div>
             </h3>
+            
             <div className="flex flex-col items-center space-y-4">
-              <div className="relative bg-black rounded-lg overflow-hidden">
+              <div className="relative bg-black rounded-lg overflow-hidden group">
                 <video
                   ref={videoRef}
                   autoPlay
                   playsInline
                   muted
                   controls={false}
-                  width="640"
-                  height="480"
-                  className="w-full max-w-md rounded-lg"
+                  className="w-full max-w-4xl rounded-lg cursor-pointer"
                   style={{ 
-                    minHeight: '240px',
-                    maxWidth: '640px',
-                    backgroundColor: '#000'
+                    minHeight: '300px',
+                    maxHeight: '80vh',
+                    backgroundColor: '#000',
+                    transform: `scale(${zoom})`,
+                    transformOrigin: 'center'
                   }}
+                  onClick={toggleFullscreen}
                 />
+                
+                {/* Camera Controls Overlay */}
+                <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all duration-300 flex items-center justify-center opacity-0 group-hover:opacity-100">
+                  <div className="flex space-x-4">
+                    <button
+                      onClick={toggleFullscreen}
+                      className="bg-black bg-opacity-50 text-white p-3 rounded-full hover:bg-opacity-70 transition-all"
+                      title="Toggle Fullscreen"
+                    >
+                      {isFullscreen ? <Minimize className="w-6 h-6" /> : <Maximize className="w-6 h-6" />}
+                    </button>
+                    
+                    <button
+                      onClick={zoomIn}
+                      disabled={zoom >= 5}
+                      className="bg-black bg-opacity-50 text-white p-3 rounded-full hover:bg-opacity-70 transition-all disabled:opacity-50"
+                      title="Zoom In"
+                    >
+                      <ZoomIn className="w-6 h-6" />
+                    </button>
+                    
+                    <button
+                      onClick={zoomOut}
+                      disabled={zoom <= 1}
+                      className="bg-black bg-opacity-50 text-white p-3 rounded-full hover:bg-opacity-70 transition-all disabled:opacity-50"
+                      title="Zoom Out"
+                    >
+                      <ZoomOut className="w-6 h-6" />
+                    </button>
+                  </div>
+                </div>
+                
+                {/* Live indicator */}
                 {stream && (
-                  <div className="absolute bottom-2 left-2 bg-black bg-opacity-50 text-white text-xs px-2 py-1 rounded">
-                    🔴 Live
+                  <div className="absolute top-4 left-4 bg-red-500 text-white text-xs px-3 py-1 rounded-full flex items-center space-x-1">
+                    <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
+                    <span>LIVE</span>
+                  </div>
+                )}
+                
+                {/* Recording timer */}
+                {isRecording && (
+                  <div className="absolute top-4 right-4 bg-black bg-opacity-70 text-white text-sm px-3 py-1 rounded-full">
+                    Recording...
                   </div>
                 )}
               </div>
-              <canvas
-                ref={canvasRef}
-                className="hidden"
-              />
               
-              {/* Debug info */}
-              {stream && (
-                <div className="text-xs text-gray-500 bg-gray-50 p-2 rounded max-w-md">
-                  <p>Stream active: {stream.active ? '✅' : '❌'}</p>
-                  <p>Video tracks: {stream.getVideoTracks().length}</p>
-                  {stream.getVideoTracks().length > 0 && (
-                    <p>Track state: {stream.getVideoTracks()[0].readyState}</p>
-                  )}
+              {/* Camera Action Buttons */}
+              <div className="flex flex-wrap gap-3 justify-center">
+                <button
+                  onClick={takePhoto}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-6 rounded-full transition-colors flex items-center space-x-2 shadow-lg"
+                >
+                  <Camera className="w-5 h-5" />
+                  <span>Take Photo</span>
+                </button>
+                
+                {!isRecording ? (
+                  <button
+                    onClick={startRecording}
+                    className="bg-red-600 hover:bg-red-700 text-white font-medium py-3 px-6 rounded-full transition-colors flex items-center space-x-2 shadow-lg"
+                  >
+                    <Video className="w-5 h-5" />
+                    <span>Start Recording</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={stopRecording}
+                    className="bg-gray-600 hover:bg-gray-700 text-white font-medium py-3 px-6 rounded-full transition-colors flex items-center space-x-2 shadow-lg animate-pulse"
+                  >
+                    <Square className="w-5 h-5" />
+                    <span>Stop Recording</span>
+                  </button>
+                )}
+                
+                <button
+                  onClick={switchCamera}
+                  className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-3 px-6 rounded-full transition-colors shadow-lg"
+                >
+                  Switch Camera
+                </button>
+              </div>
+              
+              {/* Zoom Controls */}
+              <div className="flex items-center space-x-4 bg-gray-100 rounded-full px-4 py-2">
+                <button
+                  onClick={zoomOut}
+                  disabled={zoom <= 1}
+                  className="p-2 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                
+                <div className="flex items-center space-x-2">
+                  <span className="text-sm font-medium min-w-[60px] text-center">
+                    {zoom.toFixed(1)}x
+                  </span>
+                  <input
+                    type="range"
+                    min="1"
+                    max="5"
+                    step="0.1"
+                    value={zoom}
+                    onChange={(e) => setZoom(parseFloat(e.target.value))}
+                    className="w-32"
+                  />
                 </div>
-              )}
+                
+                <button
+                  onClick={zoomIn}
+                  disabled={zoom >= 5}
+                  className="p-2 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </div>
+              
+              <canvas ref={canvasRef} className="hidden" />
               
               <p className="text-sm text-gray-600 text-center max-w-md">
-                Your camera feed should appear above. If you see a black screen, try refreshing the page or check your browser's camera permissions.
+                Click the video to toggle fullscreen. Use zoom controls or hover over the video for camera controls.
               </p>
+            </div>
+          </div>
+        )}
+
+        {/* Photos Gallery */}
+        {photos.length > 0 && (
+          <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 mt-6">
+            <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center space-x-2">
+              <Camera className="w-6 h-6 text-green-600" />
+              <span>Captured Photos ({photos.length})</span>
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {photos.map((photo, index) => (
+                <div key={index} className="relative group">
+                  <img
+                    src={photo}
+                    alt={`Photo ${index + 1}`}
+                    className="w-full h-32 object-cover rounded-lg shadow-md"
+                  />
+                  <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-50 transition-all duration-300 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100">
+                    <a
+                      href={photo}
+                      download={`photo-${index + 1}.png`}
+                      className="bg-white text-gray-800 p-2 rounded-full hover:bg-gray-100 transition-colors"
+                      title="Download Photo"
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Recordings Gallery */}
+        {recordings.length > 0 && (
+          <div className="bg-white rounded-xl shadow-lg p-6 border border-gray-200 mt-6">
+            <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center space-x-2">
+              <Video className="w-6 h-6 text-red-600" />
+              <span>Recorded Videos ({recordings.length})</span>
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {recordings.map((recording, index) => (
+                <div key={index} className="relative">
+                  <video
+                    src={recording}
+                    controls
+                    className="w-full h-48 object-cover rounded-lg shadow-md"
+                  />
+                  <a
+                    href={recording}
+                    download={`recording-${index + 1}.webm`}
+                    className="absolute top-2 right-2 bg-black bg-opacity-50 text-white p-2 rounded-full hover:bg-opacity-70 transition-colors"
+                    title="Download Recording"
+                  >
+                    <Download className="w-4 h-4" />
+                  </a>
+                </div>
+              ))}
             </div>
           </div>
         )}
